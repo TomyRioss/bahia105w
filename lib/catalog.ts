@@ -93,9 +93,7 @@ export async function getCategoriesWithThumbnail() {
     id: c.id,
     name: c.name,
     slug: c.slug,
-    thumbnail: c.slug === "vestidos"
-      ? FALLBACK_CATEGORY_IMAGES.vestidos
-      : c.image?.trim() || FALLBACK_CATEGORY_IMAGES[c.slug] || null,
+    thumbnail: availableProductImage(c.image) || FALLBACK_CATEGORY_IMAGES[c.slug] || null,
   }));
 }
 

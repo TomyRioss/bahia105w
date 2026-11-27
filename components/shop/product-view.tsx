@@ -32,18 +32,16 @@ type Product = {
 export function ProductView({ product }: { product: Product }) {
   const [activeVariant, setActiveVariant] = useState<Variant | undefined>(product.variants[0]);
 
-  const variantGallery = activeVariant
-    ? [activeVariant.imageUrl, ...activeVariant.images].filter((img): img is string => !!img)
-    : [];
-
-  const gallery =
-    variantGallery.length > 0
-      ? variantGallery
-      : product.images.length > 0
-        ? product.images
-        : product.variants[0]?.imageUrl
-          ? [product.variants[0].imageUrl]
-          : [];
+  const gallery = [
+    ...new Set(
+      [
+        activeVariant?.imageUrl,
+        ...(activeVariant?.images ?? []),
+        ...product.images,
+        product.variants[0]?.imageUrl,
+      ].filter((img): img is string => !!img),
+    ),
+  ];
 
   const description = activeVariant?.description || product.description;
   const displayPrice = activeVariant?.price && Number(activeVariant.price) > 0 ? activeVariant.price : product.price;

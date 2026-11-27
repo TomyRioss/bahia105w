@@ -33,18 +33,18 @@ export function ProductGallery({ images, alt }: { images: string[]; alt: string 
               type="button"
               aria-label={`Ver imagen ${i + 1}`}
               onClick={() => setIndex(i)}
-              className={`relative aspect-[9/16] w-16 shrink-0 overflow-hidden rounded-md border-2 ${
+              className={`relative aspect-[9/16] w-16 shrink-0 overflow-hidden rounded-md border-2 bg-white ${
                 i === index ? "border-cafe" : "border-transparent"
               }`}
             >
-              <Image src={img} alt="" fill className="object-cover" sizes="64px" />
+              <Image src={img} alt="" fill className="object-contain" sizes="64px" />
             </button>
           ))}
         </div>
       )}
 
       <div
-        className="relative aspect-[9/16] h-[80vh] cursor-zoom-in overflow-hidden bg-cream"
+        className="relative aspect-[9/16] h-[80vh] cursor-zoom-in overflow-hidden bg-white"
         onMouseMove={handleMouseMove}
         onMouseEnter={() => setZoomed(true)}
         onMouseLeave={() => setZoomed(false)}
@@ -53,7 +53,7 @@ export function ProductGallery({ images, alt }: { images: string[]; alt: string 
           src={images[index]}
           alt={alt}
           fill
-          className="object-cover transition-transform duration-200 ease-out"
+          className="object-contain transition-transform duration-200 ease-out"
           style={{ transformOrigin: zoomOrigin, transform: zoomed ? "scale(2)" : "scale(1)" }}
           priority
           sizes="(min-width: 640px) 50vw, 100vw"

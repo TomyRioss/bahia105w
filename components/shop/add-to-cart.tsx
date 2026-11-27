@@ -95,7 +95,7 @@ export function AddToCart({
         <>
           <div className="flex flex-col gap-2">
             <p className="text-sm font-medium">Color</p>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               {colors.map((c) => (
                 <button
                   key={c}
@@ -115,7 +115,7 @@ export function AddToCart({
 
           <div className="flex flex-col gap-2">
             <p className="text-sm font-medium">Talla</p>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               {sizes.map((v) => (
                 <button
                   key={v.id}
