@@ -18,7 +18,7 @@ export function ProductCard({
 }) {
   return (
     <Link href={`/producto/${slug}`} className="group flex flex-col gap-3 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cafe">
-      <div className="relative aspect-[3/4] overflow-hidden bg-white">
+      <div className="relative aspect-[3/4] overflow-hidden bg-white p-4">
         {!img && (
           <p className="flex h-full items-center justify-center px-4 text-center text-sm text-foreground/70">
             Imagen no disponible
@@ -29,7 +29,7 @@ export function ProductCard({
             src={img}
             alt={name}
             fill
-            className={`object-contain transition-opacity duration-500 ease-out motion-reduce:transition-none ${hoverImg ? "group-hover:opacity-0 group-focus-visible:opacity-0" : ""}`}
+            className={`object-contain transition-opacity duration-500 ease-out motion-reduce:transition-none ${hoverImg ? "[@media(hover:hover)]:group-hover:opacity-0 [@media(hover:hover)]:group-focus-visible:opacity-0" : ""}`}
             sizes="(max-width: 768px) 50vw, 25vw"
           />
         )}
@@ -38,7 +38,7 @@ export function ProductCard({
             src={hoverImg}
             alt={`${name} en modelo`}
             fill
-            className="object-cover opacity-0 transition-opacity duration-500 ease-out group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none"
+            className="object-contain opacity-0 transition-opacity duration-500 ease-out [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-visible:opacity-100 motion-reduce:transition-none"
             sizes="(max-width: 768px) 50vw, 25vw"
           />
         )}

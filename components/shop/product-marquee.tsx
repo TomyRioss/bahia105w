@@ -67,7 +67,7 @@ export function ProductMarquee({ products }: { products: MarqueeProduct[] }) {
                     src={p.cover}
                     alt={p.name}
                     fill
-                    className="object-cover transition-transform duration-500 group-hover/item:scale-105 motion-reduce:transform-none motion-reduce:transition-none"
+                    className="object-contain transition-transform duration-500 group-hover/item:scale-105 motion-reduce:transform-none motion-reduce:transition-none"
                     sizes="(max-width: 640px) 45vw, 20vw"
                   />
                 )}
