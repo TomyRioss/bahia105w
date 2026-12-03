@@ -5,6 +5,7 @@
 // Uso (desde la raiz del repo, .env con POCKETBASE_URL y credenciales superuser):
 //   node scripts/accesorios-corrections.mjs                -> DRY-RUN: solo lee y muestra el plan
 //   node scripts/accesorios-corrections.mjs --apply        -> escribe en PocketBase
+//   --only=bolsa|talavera|arete  corre solo ese paso
 //   --arete-swap  invierte la asignacion de las 2 variantes de Arete Elemental (ver nota abajo)
 //   ARCHIVO_DIR="C:/ruta/Archivo" para cambiar la carpeta de fotos.
 // Ejecutar --apply UNA sola vez (cada corrida sube las fotos de nuevo a `media`).
@@ -15,6 +16,8 @@ import sharp from "sharp";
 
 process.loadEnvFile(".env");
 const APPLY = process.argv.includes("--apply");
+const ONLY = process.argv.find((a) => a.startsWith("--only="))?.split("=")[1];
+const want = (k) => !ONLY || ONLY === k;
 const ARETE_SWAP = process.argv.includes("--arete-swap");
 const ARCHIVO = process.env.ARCHIVO_DIR ?? join(process.env.USERPROFILE ?? "", "Downloads", "Archivo");
 const FOTOS = join(ARCHIVO, "ACCESORIOS");
@@ -66,6 +69,7 @@ const variantsOf = (p) => allVariants.filter((v) => v.product === p.id);
 const validPrice = (n) => Number.isFinite(n) && n > 0;
 
 // ---------------- 1. BOLSA DE PALMA BORDADA ----------------
+// Cada variante de color "Unica" pasa a "Chica" (670) y se clona una "Grande" (870). Idempotente.
 async function bolsaPalma() {
   console.log("\n== BOLSA DE PALMA BORDADA ==");
   const p = allProducts.find((x) => norm(x.name) === BOLSA_PALMA.match);
@@ -73,16 +77,23 @@ async function bolsaPalma() {
   const vars = variantsOf(p);
   console.log(`  ${p.id} | ${p.name} | precio producto ${p.price}`);
   for (const v of vars) console.log(`    variante ${v.id} color=${JSON.stringify(v.color)} size=${JSON.stringify(v.size)} price=${v.price}`);
-  let matched = 0;
-  for (const v of vars) {
-    const key = Object.keys(BOLSA_PALMA.prices).find((k) => norm(v.size).includes(k));
-    if (!key) continue;
-    const price = BOLSA_PALMA.prices[key];
-    if (!validPrice(price)) { skip(`precio invalido para ${key}`); continue; }
-    matched++;
-    await update("product_variants", v.id, { price });
+  if (!validPrice(BOLSA_PALMA.prices.chica) || !validPrice(BOLSA_PALMA.prices.grande)) return skip("precios invalidos Chica/Grande");
+  for (const color of [...new Set(vars.map((v) => v.color))]) {
+    const ofColor = vars.filter((v) => v.color === color);
+    const grande = ofColor.find((v) => norm(v.size) === "grande");
+    const base = ofColor.find((v) => norm(v.size) === "chica") ?? ofColor.find((v) => norm(v.size) === "unica");
+    if (!base) { skip(`${color}: sin variante base (Unica/Chica)`); continue; }
+    await update("product_variants", base.id, { size: "Chica", price: BOLSA_PALMA.prices.chica });
+    if (grande) {
+      if (Number(grande.price) !== BOLSA_PALMA.prices.grande) await update("product_variants", grande.id, { price: BOLSA_PALMA.prices.grande });
+      else console.log(`  ${color}: Grande ya existe (${grande.id}), sin cambios`);
+      continue;
+    }
+    const { id, created, updated, collectionId, collectionName, expand, ...rest } = base;
+    const data = { ...rest, size: "Grande", price: BOLSA_PALMA.prices.grande };
+    log("create product_variants (Grande)", JSON.stringify(data));
+    if (APPLY) await pb.collection("product_variants").create(data);
   }
-  if (!matched) skip(`ninguna variante de '${p.name}' tiene talla Grande/Chica (todas "${[...new Set(vars.map((v) => v.size))].join(",")}", distinguidas por color/diseno ${vars.map((v) => v.color).join("/")}). No se puede asignar 670/870 sin definir cual diseno es chica y cual grande.`);
 }
 
 // ---------------- 2. JOYERIA TALAVERA: foto de modelo ----------------
@@ -140,10 +151,10 @@ function validatePhotos() {
 }
 
 try {
-  if (!validatePhotos()) { console.error("ABORTADO: no se aplico nada."); process.exit(1); }
-  await bolsaPalma();
-  await talavera();
-  await areteElemental();
+  if (want("talavera") && !validatePhotos()) { console.error("ABORTADO: no se aplico nada."); process.exit(1); }
+  if (want("bolsa")) await bolsaPalma();
+  if (want("talavera")) await talavera();
+  if (want("arete")) await areteElemental();
   if (skipped.length) console.log(`\nOMITIDOS (${skipped.length}):\n` + skipped.map((s) => `  - ${s}`).join("\n"));
   console.log(APPLY ? "\nListo." : "\nDRY-RUN terminado. Revisar y correr con --apply.");
 } catch (e) {
