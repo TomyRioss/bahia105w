@@ -95,7 +95,13 @@ async function talavera() {
   for (const color of Object.keys(MODEL_PHOTO)) {
     const pieces = allProducts.filter((x) => norm(x.name).includes("talavera") && norm(x.name).includes(color));
     console.log(`  ${color}: ${pieces.length} piezas -> ${MODEL_PHOTO[color]}`);
-    const modelUrl = pieces.length ? await upload(MODEL_PHOTO[color]) : null;
+    // Idempotente: reutiliza la foto de modelo si ya esta en `media`; si no, la sube (una sola vez por color).
+    let modelUrl = null;
+    if (pieces.length) {
+      const stem = MODEL_PHOTO[color].replace(/\.[^.]+$/, "").replace(/\s+/g, "_").toLowerCase();
+      const found = await pb.collection("media").getFullList({ filter: `file ~ "${stem}"` });
+      modelUrl = found.length ? pb.files.getURL(found[0], found[0].file) : await upload(MODEL_PHOTO[color]);
+    }
     for (const p of pieces) {
       const vars = variantsOf(p);
       if (!vars.length) { skip(`${p.name}: sin variantes`); continue; }
@@ -103,7 +109,10 @@ async function talavera() {
         const own = v.imageUrl || p.images?.[0];
         if (!own) { skip(`${p.name} (variante ${v.id}): sin foto propia (imageUrl vacio, sin imagenes en el producto); no se agrega modelo para no dejarla de portada`); continue; }
         // Foto propia primero (portada de tarjeta), modelo despues.
-        await update("product_variants", v.id, { imageUrl: own, images: [own, modelUrl] });
+        const rest = (v.images ?? []).filter((u) => u !== own && u !== modelUrl);
+        const images = [own, modelUrl, ...rest];
+        if (JSON.stringify(images) === JSON.stringify(v.images ?? [])) { console.log(`  ${p.name}: ya tiene la foto de modelo, sin cambios`); continue; }
+        await update("product_variants", v.id, { imageUrl: own, images });
       }
     }
   }
