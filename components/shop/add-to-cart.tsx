@@ -122,9 +122,10 @@ export function AddToCart({
                   onClick={() => setSize(v.size)}
                   className={`rounded-full border px-4 py-2 text-sm ${
                     v.size === size ? "border-foreground bg-foreground text-background" : "border-foreground/20"
-                  }`}
+                  } ${v.stock <= 0 ? "line-through opacity-60" : ""}`}
                 >
                   {v.size}
+                  {v.stock <= 0 && <span className="ml-1 text-xs no-underline">(Agotado)</span>}
                 </button>
               ))}
             </div>
@@ -173,7 +174,7 @@ export function AddToCart({
         size="lg"
       >
         {outOfStock ? (
-          "SIN STOCK"
+          "AGOTADO"
         ) : added ? (
           <span className="flex items-center gap-2">
             <FiCheck className="h-4 w-4" />

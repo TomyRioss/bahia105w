@@ -27,50 +27,77 @@ function variantLabel(v: Variant) {
   return `${v.color} · ${v.size}`;
 }
 
-function StockField({ variant }: { variant: Variant }) {
+function VariantStock({ variant }: { variant: Variant }) {
+  const [stock, setStock] = useState(variant.stock);
   const [value, setValue] = useState(String(variant.stock));
   const [pending, startTransition] = useTransition();
+  const soldOut = stock === 0;
 
-  function save() {
-    const stock = Number(value);
-    if (!Number.isInteger(stock) || stock < 0) {
-      toast.error("Ingresá un número entero mayor o igual a 0.");
-      setValue(String(variant.stock));
-      return;
-    }
-    if (stock === variant.stock) return;
-
+  function persist(next: number, okMsg: string) {
+    const prev = stock;
     startTransition(async () => {
       try {
-        const res = await updateVariantStock(variant.id, stock);
+        const res = await updateVariantStock(variant.id, next);
         if (res.error) {
           toast.error(res.error);
-          setValue(String(variant.stock));
+          setValue(String(prev));
           return;
         }
-        toast.success("Stock actualizado.");
+        setStock(next);
+        setValue(String(next));
+        toast.success(okMsg);
       } catch (err) {
         console.error("[product-row] updateVariantStock", err);
         toast.error("No se pudo actualizar el stock.");
-        setValue(String(variant.stock));
+        setValue(String(prev));
       }
     });
   }
 
+  function save() {
+    const next = Number(value);
+    if (value.trim() === "" || !Number.isInteger(next) || next < 0) {
+      toast.error("Ingresá un número entero mayor o igual a 0.");
+      setValue(String(stock));
+      return;
+    }
+    if (next === stock) return;
+    persist(next, "Stock actualizado.");
+  }
+
   return (
-    <Input
-      type="number"
-      min="0"
-      step="1"
-      inputMode="numeric"
-      value={value}
-      disabled={pending}
-      onChange={(e) => setValue(e.target.value)}
-      onBlur={save}
-      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-      className="h-8 w-24"
-      aria-label={`Stock de ${variantLabel(variant)}`}
-    />
+    <div className="flex flex-col gap-2 rounded-md border border-foreground/10 bg-background p-3 sm:flex-row sm:items-center sm:justify-between">
+      <p className="text-sm">
+        {variantLabel(variant)}
+        {soldOut && <span className="ml-2 text-xs font-medium text-rosa">AGOTADO</span>}
+      </p>
+      <div className="flex items-center gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant={soldOut ? "default" : "outline"}
+          disabled={pending}
+          aria-pressed={soldOut}
+          onClick={() => persist(soldOut ? 1 : 0, soldOut ? "Marcado disponible (1 pieza)." : "Marcado agotado.")}
+        >
+          {soldOut ? "Reponer" : "Marcar agotado"}
+        </Button>
+        <span className="text-xs text-foreground/55">Stock</span>
+        <Input
+          type="number"
+          min="0"
+          step="1"
+          inputMode="numeric"
+          value={value}
+          disabled={pending}
+          onChange={(e) => setValue(e.target.value)}
+          onBlur={save}
+          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+          className="h-8 w-24"
+          aria-label={`Stock de ${variantLabel(variant)}`}
+        />
+      </div>
+    </div>
   );
 }
 
@@ -104,7 +131,7 @@ export function ProductRow({ product }: { product: AdminProduct }) {
         <TableCell>{product.price}</TableCell>
         <TableCell>{product.variants.length}</TableCell>
         <TableCell className={totalStock === 0 ? "text-rosa" : undefined}>
-          {totalStock === 0 ? "Sin stock" : totalStock}
+          {totalStock === 0 ? "Agotado" : totalStock}
         </TableCell>
         <TableCell className="flex justify-end gap-1">
           <Link href={`/admin/productos/${product.id}/editar`}>
@@ -127,19 +154,7 @@ export function ProductRow({ product }: { product: AdminProduct }) {
                 <p className="text-sm text-foreground/60">Este producto no tiene variantes.</p>
               )}
               {product.variants.map((v) => (
-                <div
-                  key={v.id}
-                  className="flex flex-col gap-2 rounded-md border border-foreground/10 bg-background p-3 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <p className="text-sm">
-                    {variantLabel(v)}
-                    {v.stock === 0 && <span className="ml-2 text-xs text-rosa">SIN STOCK</span>}
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-foreground/55">Stock</span>
-                    <StockField variant={v} />
-                  </div>
-                </div>
+                <VariantStock key={v.id} variant={v} />
               ))}
             </div>
           </TableCell>
