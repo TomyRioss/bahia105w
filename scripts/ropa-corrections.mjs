@@ -8,7 +8,7 @@
 //   node scripts/ropa-corrections.mjs --apply --delete-blusa=<id>[,<id>]  -> además borra esas blusas
 //   ARCHIVO_DIR="C:/ruta/Archivo" para cambiar la carpeta de fotos.
 // Ejecutar --apply UNA sola vez (cada corrida sube las fotos de nuevo a `media`).
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import PocketBase from "pocketbase";
 import sharp from "sharp";
@@ -53,11 +53,12 @@ const inCat = (...slugs) => allProducts.filter((p) => slugs.map(catId).includes(
 const variantsOf = (p) => allVariants.filter((v) => v.product === p.id);
 
 // ---------------- 1. BLUSAS ----------------
+const KEEP_BLUSAS = new Set(["qiwo2ofx41zkkm3" /* BLUSA BETAZA */, "6pr81knogb8e3u4" /* BLUSA TELAR */]);
 async function blusas() {
   console.log("\n== BLUSAS ==");
   const list = inCat("blusas");
   for (const p of list) {
-    const keep = /betaza|telar|flecos/.test(norm(p.name));
+    const keep = KEEP_BLUSAS.has(p.id);
     console.log(`${keep ? "KEEP  " : "REVISAR"} ${p.id} | ${p.name} | ${p.price} | variantes: ${variantsOf(p).map((v) => v.color).join(",")}`);
   }
   console.log("Modelos esperados (Excel): BLUSA/HUIPIL BETAZA y BLUSA TELAR. Borrar extras con --delete-blusa=<id>.");
@@ -113,25 +114,34 @@ async function pantalones() {
     if (!p) { console.error(`  No se encontró producto para modelo '${key}'.`); continue; }
     console.log(`  ${key} -> ${p.id} | ${p.name}`);
     const vars = variantsOf(p);
+    console.log(`    variantes existentes: ${vars.map((v) => `${v.id}[color=${JSON.stringify(v.color)} size=${v.size} stock=${v.stock} price=${v.price}]`).join(" ; ") || "(ninguna)"} | precio producto: ${p.price}`);
     const urls = [];
     for (const c of def.colors) urls.push({ ...c, modelUrl: await upload(c.model), whiteUrl: await upload(c.white) });
     // Galería del producto: modelo + 1 sola foto fondo blanco.
     await update("products", p.id, { images: [urls[0].modelUrl, urls[0].whiteUrl] });
+    // Variantes existentes pueden tener color simple ("ocre") o combinado ("OCRE, AZUL" por talla).
+    const parts = (v) => norm(v.color).split(",").map((x) => x.trim()).filter(Boolean);
+    const consumed = new Set();
     for (const c of urls) {
-      const existing = c.color
-        ? vars.find((v) => c.alias.includes(norm(v.color)))
-        : null;
-      if (existing) {
-        await update("product_variants", existing.id, {
-          color: c.color, imageUrl: c.modelUrl, images: [c.whiteUrl],
-        });
-      } else if (c.color) {
-        const base = vars[0];
-        if (!base) { console.error("  Sin variante base para clonar:", p.name); continue; }
-        const data = {
-          product: p.id, color: c.color, size: base.size, stock: base.stock,
-          price: base.price, imageUrl: c.modelUrl, images: [c.whiteUrl],
-        };
+      if (!c.color) continue;
+      const simple = vars.filter((v) => !consumed.has(v.id) && c.alias.includes(norm(v.color)));
+      const combined = simple.length ? [] : vars.filter((v) => !consumed.has(v.id) && parts(v).length > 1 && parts(v).some((x) => c.alias.includes(x)));
+      const reuse = simple.length ? simple : combined;
+      if (reuse.length) {
+        for (const v of reuse) {
+          consumed.add(v.id);
+          await update("product_variants", v.id, { color: c.color, imageUrl: c.modelUrl, images: [c.whiteUrl] });
+        }
+        continue;
+      }
+      // Sin variante reutilizable: clonar una por talla desde las existentes (precio nunca 0).
+      const sizes = new Map();
+      for (const v of vars) if (!sizes.has(v.size)) sizes.set(v.size, v);
+      if (!sizes.size) { console.error("  Sin variante base para clonar:", p.name); continue; }
+      for (const base of sizes.values()) {
+        const price = base.price || p.price;
+        if (!price) { console.error("  Sin precio para variante nueva, se omite:", p.name, c.color, base.size); continue; }
+        const data = { product: p.id, color: c.color, size: base.size, stock: base.stock, price, imageUrl: c.modelUrl, images: [c.whiteUrl] };
         log("create variant", JSON.stringify(data));
         if (APPLY) await pb.collection("product_variants").create(data);
       }
@@ -164,26 +174,56 @@ const keyTokens = (s) => norm(s).split(" ").filter((t) => t && t !== "vestido" &
 
 async function vestidos() {
   console.log("\n== VESTIDOS ==");
+  const plan = [];
   for (const p of inCat("vestidos", "huipiles")) {
     const forced = FORCED[norm(p.name)];
-    const hits = forced
-      ? EXCEL_VESTIDOS.filter(([n]) => n === forced)
-      : EXCEL_VESTIDOS.filter(([n]) => {
-          const a = keyTokens(n), b = keyTokens(p.name);
-          return a.length && b.length && (a.every((t) => b.includes(t)) || b.every((t) => a.includes(t)));
-        });
+    // Prioridad: forzado > nombre exacto del Excel > match difuso por tokens.
+    let hits = forced ? EXCEL_VESTIDOS.filter(([n]) => n === forced) : EXCEL_VESTIDOS.filter(([n]) => norm(n) === norm(p.name));
+    if (!hits.length) {
+      hits = EXCEL_VESTIDOS.filter(([n]) => {
+        const a = keyTokens(n), b = keyTokens(p.name);
+        return a.length && b.length && (a.every((t) => b.includes(t)) || b.every((t) => a.includes(t)));
+      });
+    }
     if (hits.length !== 1) {
       console.log(`SIN MATCH EXCEL (${hits.length}) ${p.id} | ${p.name} | precio ${p.price}${p.price === 15000 ? "  <-- 15000 inexistente" : ""}`);
       continue;
     }
     const [name, price] = hits[0];
     if (p.name === name && p.price === price) { console.log(`OK ${p.name} ${price}`); continue; }
-    console.log(`CORREGIR ${p.name} (${p.price}) -> ${name} (${price})`);
-    await update("products", p.id, { name, slug: slugify(name), price });
+    plan.push({ p, name, price, slug: slugify(name) });
+  }
+  // Colisiones: mismo slug/nombre destino entre items del plan, o con otro producto fuera del plan.
+  const planIds = new Set(plan.map((x) => x.p.id));
+  const others = allProducts.filter((x) => !planIds.has(x.id));
+  for (const it of plan) {
+    const dupPlan = plan.filter((o) => o.p.id !== it.p.id && (o.slug === it.slug || norm(o.name) === norm(it.name)));
+    const dupOther = others.filter((o) => o.id !== it.p.id && (o.slug === it.slug || norm(o.name) === norm(it.name)));
+    if (dupPlan.length || dupOther.length) {
+      const who = [...dupPlan.map((o) => o.p), ...dupOther].map((o) => `${o.id} (${o.name})`).join(", ");
+      console.log(`CONFLICTO ${it.p.id} | ${it.p.name} (${it.p.price}) -> ${it.name} (${it.price}) colisiona con: ${who}. SE OMITE, decidir manualmente.`);
+      continue;
+    }
+    console.log(`CORREGIR ${it.p.name} (${it.p.price}) -> ${it.name} (${it.price})`);
+    await update("products", it.p.id, { name: it.name, slug: it.slug, price: it.price });
   }
 }
 
+// Valida que todas las fotos existan antes de aplicar.
+function validatePhotos() {
+  const rels = ["CHAMARRAS/AE06CDBC-ED6A-499F-B81F-50B2598A82A9.png", "CHAMARRAS/AC4ABA24-BBFC-4EA4-B05D-FEC64C0E8A10.jpeg", "CHAMARRAS/CHAMARRA MEZCLILLA FIGURAS GEOMETRICAS.jpeg"];
+  for (const d of Object.values(PANT)) for (const c of d.colors) rels.push(c.model, c.white);
+  const missing = rels.filter((r) => !existsSync(join(ARCHIVO, r)));
+  if (missing.length) {
+    console.error(`FALTAN ${missing.length} FOTOS en ${ARCHIVO}:\n` + missing.map((m) => `  - ${m}`).join("\n"));
+    return false;
+  }
+  console.log(`Fotos OK (${rels.length}) en ${ARCHIVO}`);
+  return true;
+}
+
 try {
+  if (!validatePhotos() && APPLY) { console.error("ABORTADO: no se aplicó nada."); process.exit(1); }
   await blusas();
   await chamarra();
   await pantalones();
