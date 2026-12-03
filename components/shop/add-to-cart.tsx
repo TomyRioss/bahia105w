@@ -17,6 +17,14 @@ type Variant = {
   description?: string | null;
 };
 
+const isRealSize = (s: string) => {
+  const n = s.normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
+  return n !== "" && n !== "unica";
+};
+
+const colors_hasReal = (vs: { color: string }[]) =>
+  vs.some((v) => v.color !== "");
+
 export function AddToCart({
   productSlug,
   productName,
@@ -32,11 +40,21 @@ export function AddToCart({
   fallbackImage?: string;
   onVariantChange?: (variant: Variant | undefined) => void;
 }) {
-  const isStandard = variants.length === 1 && variants[0].color === "";
+  const isStandard =
+    variants.length === 1 &&
+    variants[0].color === "" &&
+    !isRealSize(variants[0].size);
+  const showColor = colors_hasReal(variants);
 
-  const colors = useMemo(() => [...new Set(variants.map((v) => v.color))], [variants]);
+  const colors = useMemo(
+    () => [...new Set(variants.map((v) => v.color))],
+    [variants],
+  );
   const [color, setColor] = useState(colors[0] ?? "");
-  const sizes = useMemo(() => variants.filter((v) => v.color === color), [variants, color]);
+  const sizes = useMemo(
+    () => variants.filter((v) => v.color === color),
+    [variants, color],
+  );
   const [size, setSize] = useState(sizes[0]?.size ?? "");
 
   const add = useCartStore((s) => s.add);
@@ -44,7 +62,9 @@ export function AddToCart({
   const [desiredQuantity, setQuantity] = useState(1);
   const [added, setAdded] = useState(false);
 
-  const selected = isStandard ? variants[0] : variants.find((v) => v.color === color && v.size === size);
+  const selected = isStandard
+    ? variants[0]
+    : variants.find((v) => v.color === color && v.size === size);
 
   useEffect(() => {
     onVariantChange?.(selected ?? variants.find((v) => v.color === color));
@@ -57,7 +77,10 @@ export function AddToCart({
   const outOfStock = stock <= 0;
 
   // Cantidad derivada: si el stock disponible baja, se recorta sola sin efectos.
-  const quantity = Math.min(Math.max(desiredQuantity, 1), Math.max(available, 1));
+  const quantity = Math.min(
+    Math.max(desiredQuantity, 1),
+    Math.max(available, 1),
+  );
 
   function handleAdd() {
     if (!selected) {
@@ -66,20 +89,29 @@ export function AddToCart({
     }
     if (available < quantity) {
       toast.error(
-        available === 0 ? "No queda stock disponible." : `Solo quedan ${available} unidades disponibles.`
+        available === 0
+          ? "No queda stock disponible."
+          : `Solo quedan ${available} unidades disponibles.`,
       );
       return;
     }
-    add({
-      variantId: selected.id,
-      productSlug,
-      name: productName,
-      price: selected.price && Number(selected.price) > 0 ? Number(selected.price) : price,
-      color: selected.color,
-      size: selected.size,
-      imageUrl: selected.images?.[0] || selected.imageUrl || fallbackImage || null,
-      stock: selected.stock,
-    }, quantity);
+    add(
+      {
+        variantId: selected.id,
+        productSlug,
+        name: productName,
+        price:
+          selected.price && Number(selected.price) > 0
+            ? Number(selected.price)
+            : price,
+        color: selected.color,
+        size: selected.size,
+        imageUrl:
+          selected.images?.[0] || selected.imageUrl || fallbackImage || null,
+        stock: selected.stock,
+      },
+      quantity,
+    );
     setAdded(true);
   }
 
@@ -93,43 +125,55 @@ export function AddToCart({
     <div className="flex flex-col gap-4">
       {!isStandard && (
         <>
-          <div className="flex flex-col gap-2">
-            <p className="text-sm font-medium">Color</p>
-            <div className="flex flex-wrap gap-2">
-              {colors.map((c) => (
-                <button
-                  key={c}
-                  onClick={() => {
-                    setColor(c);
-                    setSize(variants.find((v) => v.color === c)?.size ?? "");
-                  }}
-                  className={`rounded-full border px-4 py-2 text-sm ${
-                    c === color ? "border-foreground bg-foreground text-background" : "border-foreground/20"
-                  }`}
-                >
-                  {c || "Estándar"}
-                </button>
-              ))}
+          {showColor && (
+            <div className="flex flex-col gap-2">
+              <p className="text-sm font-medium">Color</p>
+              <div className="flex flex-wrap gap-2">
+                {colors.map((c) => (
+                  <button
+                    key={c}
+                    onClick={() => {
+                      setColor(c);
+                      setSize(variants.find((v) => v.color === c)?.size ?? "");
+                    }}
+                    className={`rounded-full border px-4 py-2 text-sm ${
+                      c === color
+                        ? "border-foreground bg-foreground text-background"
+                        : "border-foreground/20"
+                    }`}
+                  >
+                    {c || "Estándar"}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
-          <div className="flex flex-col gap-2">
-            <p className="text-sm font-medium">Talla</p>
-            <div className="flex flex-wrap gap-2">
-              {sizes.map((v) => (
-                <button
-                  key={v.id}
-                  onClick={() => setSize(v.size)}
-                  className={`rounded-full border px-4 py-2 text-sm ${
-                    v.size === size ? "border-foreground bg-foreground text-background" : "border-foreground/20"
-                  } ${v.stock <= 0 ? "opacity-60" : ""}`}
-                >
-                  <span className={v.stock <= 0 ? "line-through" : ""}>{v.size}</span>
-                  {v.stock <= 0 && <span className="ml-1 text-xs">(Agotado)</span>}
-                </button>
-              ))}
+          {sizes.some((v) => isRealSize(v.size)) && (
+            <div className="flex flex-col gap-2">
+              <p className="text-sm font-medium">Talla</p>
+              <div className="flex flex-wrap gap-2">
+                {sizes.map((v) => (
+                  <button
+                    key={v.id}
+                    onClick={() => setSize(v.size)}
+                    className={`rounded-full border px-4 py-2 text-sm ${
+                      v.size === size
+                        ? "border-foreground bg-foreground text-background"
+                        : "border-foreground/20"
+                    } ${v.stock <= 0 ? "opacity-60" : ""}`}
+                  >
+                    <span className={v.stock <= 0 ? "line-through" : ""}>
+                      {v.size}
+                    </span>
+                    {v.stock <= 0 && (
+                      <span className="ml-1 text-xs">(Agotado)</span>
+                    )}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
         </>
       )}
 
@@ -159,7 +203,9 @@ export function AddToCart({
               </button>
             </div>
             {available === 0 && (
-              <p className="text-xs text-foreground/55">Ya agregaste todo el stock al carrito</p>
+              <p className="text-xs text-foreground/55">
+                Ya agregaste todo el stock al carrito
+              </p>
             )}
           </div>
         </div>
