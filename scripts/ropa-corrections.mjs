@@ -1,5 +1,5 @@
 // Correcciones del cliente (ROPA): chamarra geométrica, pantalones, blusas, vestidos.
-// Fuente de nombres/precios: Excel del cliente "PAGINA WEB-1.xlsx" (hoja ROPA).
+// Fuente de nombres/precios: Excel del cliente "PAGINA WEB-1 (1).xlsx" (hoja ROPA; contenido idéntico a "PAGINA WEB-1.xlsx").
 // Fuente de fotos: carpeta Archivo/ (Downloads) entregada por el cliente.
 //
 // Uso (desde la raíz del repo, .env con POCKETBASE_URL y credenciales superuser):
@@ -152,6 +152,45 @@ async function pantalones() {
   }
 }
 
+// ---------------- 3b. HUIPIL OAXACA CORTO: unificar lila + naranja (mismo corte, 2 colores) ----------------
+const M = "http://153.75.247.241:8091/api/files/media/";
+const HUIPIL = {
+  keep: "i51ft1b5evxw22e", // HUIPIL OAXACA CORTO (Excel: 3770)
+  orangeProduct: "vbmqha5ywfu8cld", // "Huipil Oaxaca Corto Naranja": su variante se mueve al producto principal
+  dupLila: "jjxcppk4turzupr", // "Huipil lila bordado con estrellas" (15000): duplicado del lila
+  lilaModel: M + "eadrj2u1g8rrtjd/huipil_oaxaca_corto_f7kpix4rak.jpg",
+  lilaFlat: M + "4hzbxx5ip1o3tt0/huipil_oaxaca_1_corto_0i1irukcqf.jpg",
+  lilaDetail: M + "07jurxzstrgtumc/hupil_oaxaca_corto_2_6rx372mynb.JPG",
+  orangeModel: M + "hcjbbxayj5hf2i6/huipil_oaxaca_1_corto_naranja_wg7542szxu.jpg",
+  orangeFlat: M + "dzp46wgj1qw0r2f/hupil_oaxaca_corto3_kybji9p9r8.jpg",
+  orangeDetail: M + "oqdtnoen3snfy6j/huipil_oaxaca_corto2_cxyqbteao4.jpg",
+};
+const removed = new Set(); // ids borrados en esta corrida (para no marcar conflictos falsos)
+async function huipilCorto() {
+  console.log("\n== HUIPIL OAXACA CORTO (unificar) ==");
+  const h = HUIPIL;
+  const main = allProducts.find((x) => x.id === h.keep);
+  const orange = allProducts.find((x) => x.id === h.orangeProduct);
+  const dup = allProducts.find((x) => x.id === h.dupLila);
+  if (!main) { console.log("  producto principal no existe, se omite"); return; }
+  const mainVars = variantsOf(main);
+  const lilaVar = mainVars.find((v) => !norm(v.color) || norm(v.color) === "1 lienzo" || norm(v.color) === "lila");
+  if (lilaVar) await update("product_variants", lilaVar.id, { color: "Lila", imageUrl: h.lilaModel, images: [h.lilaFlat, h.lilaDetail] });
+  if (orange) {
+    for (const v of variantsOf(orange)) await update("product_variants", v.id, { product: main.id, color: "Naranja", imageUrl: h.orangeModel, images: [h.orangeFlat, h.orangeDetail] });
+  }
+  await update("products", main.id, { images: [h.lilaModel, h.orangeModel, h.lilaFlat, h.orangeFlat, h.lilaDetail, h.orangeDetail] });
+  for (const p of [orange, dup]) {
+    if (!p) continue;
+    // la variante del naranja ya se movió (en APPLY); solo se borran las que sigan colgando del producto
+    const rest = orange && p.id === orange.id ? [] : variantsOf(p);
+    for (const v of rest) { log("delete variant", v.id); if (APPLY) await pb.collection("product_variants").delete(v.id); }
+    log("delete product", p.id, p.name);
+    if (APPLY) await pb.collection("products").delete(p.id);
+    removed.add(p.id);
+  }
+}
+
 // ---------------- 4. VESTIDOS (nombres/precios SOLO del Excel) ----------------
 // [nombre Excel, precio]. Fuente: hoja ROPA de "PAGINA WEB-1.xlsx".
 const EXCEL_VESTIDOS = [
@@ -175,7 +214,7 @@ const keyTokens = (s) => norm(s).split(" ").filter((t) => t && t !== "vestido" &
 async function vestidos() {
   console.log("\n== VESTIDOS ==");
   const plan = [];
-  for (const p of inCat("vestidos", "huipiles")) {
+  for (const p of inCat("vestidos", "huipiles").filter((x) => !removed.has(x.id))) {
     const forced = FORCED[norm(p.name)];
     // Prioridad: forzado > nombre exacto del Excel > match difuso por tokens.
     let hits = forced ? EXCEL_VESTIDOS.filter(([n]) => n === forced) : EXCEL_VESTIDOS.filter(([n]) => norm(n) === norm(p.name));
@@ -195,7 +234,7 @@ async function vestidos() {
   }
   // Colisiones: mismo slug/nombre destino entre items del plan, o con otro producto fuera del plan.
   const planIds = new Set(plan.map((x) => x.p.id));
-  const others = allProducts.filter((x) => !planIds.has(x.id));
+  const others = allProducts.filter((x) => !planIds.has(x.id) && !removed.has(x.id));
   for (const it of plan) {
     const dupPlan = plan.filter((o) => o.p.id !== it.p.id && (o.slug === it.slug || norm(o.name) === norm(it.name)));
     const dupOther = others.filter((o) => o.id !== it.p.id && (o.slug === it.slug || norm(o.name) === norm(it.name)));
@@ -227,6 +266,7 @@ try {
   await blusas();
   await chamarra();
   await pantalones();
+  await huipilCorto();
   await vestidos();
   console.log(APPLY ? "\nListo." : "\nDRY-RUN terminado. Revisar y correr con --apply.");
 } catch (e) {
