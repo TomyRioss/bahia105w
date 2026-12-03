@@ -122,10 +122,10 @@ export function AddToCart({
                   onClick={() => setSize(v.size)}
                   className={`rounded-full border px-4 py-2 text-sm ${
                     v.size === size ? "border-foreground bg-foreground text-background" : "border-foreground/20"
-                  } ${v.stock <= 0 ? "line-through opacity-60" : ""}`}
+                  } ${v.stock <= 0 ? "opacity-60" : ""}`}
                 >
-                  {v.size}
-                  {v.stock <= 0 && <span className="ml-1 text-xs no-underline">(Agotado)</span>}
+                  <span className={v.stock <= 0 ? "line-through" : ""}>{v.size}</span>
+                  {v.stock <= 0 && <span className="ml-1 text-xs">(Agotado)</span>}
                 </button>
               ))}
             </div>
