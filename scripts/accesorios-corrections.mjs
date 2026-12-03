@@ -6,7 +6,6 @@
 //   node scripts/accesorios-corrections.mjs                -> DRY-RUN: solo lee y muestra el plan
 //   node scripts/accesorios-corrections.mjs --apply        -> escribe en PocketBase
 //   --only=bolsa|talavera|arete  corre solo ese paso
-//   --arete-swap  invierte la asignacion de las 2 variantes de Arete Elemental (ver nota abajo)
 //   ARCHIVO_DIR="C:/ruta/Archivo" para cambiar la carpeta de fotos.
 // Ejecutar --apply UNA sola vez (cada corrida sube las fotos de nuevo a `media`).
 import { readFileSync, existsSync } from "node:fs";
@@ -18,18 +17,12 @@ process.loadEnvFile(".env");
 const APPLY = process.argv.includes("--apply");
 const ONLY = process.argv.find((a) => a.startsWith("--only="))?.split("=")[1];
 const want = (k) => !ONLY || ONLY === k;
-const ARETE_SWAP = process.argv.includes("--arete-swap");
 const ARCHIVO = process.env.ARCHIVO_DIR ?? join(process.env.USERPROFILE ?? "", "Downloads", "Archivo");
 const FOTOS = join(ARCHIVO, "ACCESORIOS");
 
 // ---------------- Datos del Excel (verbatim) ----------------
 // BOLSAS: BOLSA DE PALMA BORDADA -> CHICA 670, GRANDE 870.
 const BOLSA_PALMA = { match: "bolsa de palma bordada", prices: { chica: 670, grande: 870 } };
-// JOYERIA: ARETE ELEMENTAL, dos modelos (nombre del Excel / codigo / precio / descripcion).
-const ARETES = [
-  { code: "LVTE A02", price: 1276, desc: "ARETE DE 1 SOLO CIRCULO GRANDE CON TIRA DE PIEL Y DETALLE DE ORO EN EL BROCHE" },
-  { code: "LVTE A01", price: 1044, desc: "ARETE DE DOCLE CIRCULO DE TALAVERA CHICO,UNIDO POR UNA TIRA DE PIEL." },
-];
 // JOYERIA TALAVERA: foto de modelo por color.
 const MODEL_PHOTO = {
   mostaza: "FOTO COMPLEMENTO JOYERIA MOSTAZA.JPG",
@@ -116,25 +109,69 @@ async function talavera() {
   }
 }
 
-// ---------------- 3. ARETE ELEMENTAL (2 modelos) ----------------
-// NOTA: las 2 variantes existentes no tienen ningun campo que las distinga (ambas "Unica",
-// misma imagen). Se asignan por orden de creacion: 1a = A02 (1 circulo, el producto),
-// 2a = A01 (doble circulo). Usar --arete-swap para invertir si no coincide.
+// ---------------- 3. ARETE ELEMENTAL (2 productos separados) ----------------
+// Excel JOYERIA, verbatim. Cada modelo = 1 producto con 1 sola variante y solo sus fotos.
+// Fotos reutilizadas de `media` si ya existen (clasificadas por nombre de archivo); si no, se suben.
+// Idempotente: busca por slug; solo crea/borra lo que falta.
+const ARETE_MODELS = [
+  { name: "ARETE ELEMENTAL (LVTE A02)", slug: "arete-elemental-lvte-a02", price: 1276,
+    desc: "ARETE DE 1 SOLO CIRCULO GRANDE CON TIRA DE PIEL Y DETALLE DE ORO EN EL BROCHE",
+    photos: [{ rel: "ARETE ELEMENTAL.JPG", re: /arete_elemental_[a-z0-9]{10}\.jpg$/i }] },
+  { name: "ARETE ELEMENTAL (LVTE A01)", slug: "arete-elemental-lvte-a01", price: 1044,
+    desc: "ARETE DE DOCLE CIRCULO DE TALAVERA CHICO,UNIDO POR UNA TIRA DE PIEL.",
+    photos: [
+      { rel: "ARETE ELEMENTAL 2 CIRCULOS.JPG", re: /arete_elemental_2_circulos_[a-z0-9]{10}\.jpg$/i },
+      { rel: "ARETE ELEMENTAL 2 CIRCULOS1.JPG", re: /arete_elemental_2_circulos1_[a-z0-9]{10}\.jpg$/i },
+    ] },
+];
+
 async function areteElemental() {
   console.log("\n== ARETE ELEMENTAL ==");
-  const p = allProducts.find((x) => norm(x.name).startsWith("arete elemental"));
-  if (!p) return skip("producto 'ARETE ELEMENTAL' no existe");
-  const vars = variantsOf(p);
-  console.log(`  ${p.id} | ${p.name} | precio producto ${p.price} | variantes: ${vars.length}`);
-  if (vars.length !== ARETES.length) return skip(`Arete Elemental tiene ${vars.length} variantes, se esperaban ${ARETES.length}`);
-  console.warn("  AVISO: asignacion variante->modelo por orden de creacion (sin dato que las distinga). Verificar.");
-  const models = ARETE_SWAP ? [...ARETES].reverse() : ARETES;
-  for (const [i, v] of vars.entries()) {
-    const m = models[i];
-    if (!validPrice(m.price)) { skip(`${m.code}: precio invalido`); continue; }
-    const description = `${m.desc}\nCódigo: ${m.code}`;
-    console.log(`  variante ${v.id} -> ${m.code} | ${m.price}`);
-    await update("product_variants", v.id, { description, price: m.price });
+  const [m02, m01] = ARETE_MODELS;
+  const p02 = allProducts.find((x) => x.slug === m02.slug);
+  if (!p02) return skip(`producto ${m02.slug} no existe`);
+  const p01 = allProducts.find((x) => x.slug === m01.slug);
+  // Pool de URLs ya existentes (productos y variantes de ambos modelos).
+  const pool = [...new Set([p02, p01].filter(Boolean).flatMap((p) => [...(p.images ?? []), ...variantsOf(p).flatMap((v) => [v.imageUrl, ...(v.images ?? [])])]).filter(Boolean))];
+  const urlOf = async (ph) => {
+    const found = pool.find((u) => ph.re.test(u));
+    if (found) { console.log(`  foto ${ph.rel}: reutiliza ${found}`); return found; }
+    console.log(`  foto ${ph.rel}: no existe en media -> subir`);
+    return upload(ph.rel);
+  };
+  for (const m of ARETE_MODELS) if (!validPrice(m.price)) return skip(`${m.name}: precio invalido`);
+  for (const m of ARETE_MODELS) for (const ph of m.photos) if (!existsSync(join(FOTOS, ph.rel))) return skip(`falta foto ${ph.rel}`);
+
+  async function ensure(m, product) {
+    const images = [];
+    for (const ph of m.photos) images.push(await urlOf(ph));
+    const pData = { name: m.name, price: m.price, description: m.desc, images };
+    let id = product?.id;
+    if (!product) {
+      const data = { ...pData, slug: m.slug, category: p02.category, shippingPrice: p02.shippingPrice ?? 0 };
+      log("create products", JSON.stringify(data));
+      if (APPLY) id = (await pb.collection("products").create(data)).id;
+    } else {
+      await update("products", product.id, pData);
+    }
+    const vars = product ? variantsOf(product) : [];
+    const vData = { description: m.desc, price: m.price, imageUrl: images[0], images };
+    if (vars.length) {
+      await update("product_variants", vars[0].id, vData);
+      return { id, keep: vars[0], extra: vars.slice(1) };
+    }
+    const { id: _i, created, updated, collectionId, collectionName, expand, ...base } = variantsOf(p02)[0] ?? {};
+    const data = { ...base, ...vData, product: id, size: "Única", stock: base.stock ?? 1000 };
+    log("create product_variants", JSON.stringify(data));
+    if (APPLY) await pb.collection("product_variants").create(data);
+    return { id, extra: [] };
+  }
+
+  await ensure(m01, p01);          // 1) A01 primero (doble circulo)
+  const r = await ensure(m02, p02); // 2) A02 (un circulo)
+  for (const v of r.extra) {        // 3) borrar variantes sobrantes de A02
+    log("delete product_variants", v.id);
+    if (APPLY) await pb.collection("product_variants").delete(v.id);
   }
 }
 
