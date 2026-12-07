@@ -30,7 +30,7 @@ export default function ContactoPage() {
         <div className="flex flex-col gap-3">
           <h2 className="font-serif text-xl">Síguenos</h2>
           <p className="text-sm leading-relaxed text-foreground/70">
-            Mirá nuestras piezas nuevas y el trabajo detrás de cada bordado en nuestras redes.
+            Mira nuestras piezas nuevas y el trabajo detrás de cada bordado en nuestras redes.
           </p>
         </div>
 
