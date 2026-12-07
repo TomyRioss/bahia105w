@@ -52,7 +52,6 @@ export default function NosotrosPage() {
         <article className="flex max-w-2xl flex-1 flex-col gap-10">
           <div className="flex flex-col gap-3 border-b border-foreground/10 pb-6">
             <h1 className="font-serif text-4xl">¿Quiénes somos?</h1>
-            <p className="text-sm text-foreground/60">Bordado a mano, hecho en México.</p>
           </div>
 
           {sections.map((s) => (
